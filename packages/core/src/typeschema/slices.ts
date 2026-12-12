@@ -3,7 +3,7 @@
 import type { TypedValue } from '../types';
 import { getNestedProperty } from './crawler';
 import type { InternalTypeSchema, SliceDefinition, SliceDiscriminator } from './types';
-import { matchDiscriminant } from './validation';
+import { matchDiscriminantValues } from './validation';
 
 export type SliceDefinitionWithTypes = SliceDefinition & {
   type: NonNullable<SliceDefinition['type']>;
@@ -24,7 +24,7 @@ function isDiscriminatorComponentMatch(
 
   if (nestedProp) {
     const elements = slice.typeSchema?.elements ?? slice.elements;
-    return nestedProp.some((v: any) => matchDiscriminant(v, discriminator, slice, elements)) ?? false;
+    return matchDiscriminantValues(nestedProp, discriminator, slice, elements);
   }
 
   console.assert(false, 'getNestedProperty[%s] in isDiscriminatorComponentMatch missed', discriminator.path);

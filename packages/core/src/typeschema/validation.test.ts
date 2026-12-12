@@ -45,7 +45,9 @@ import { ContentType } from '../contenttype';
 import { generateId } from '../crypto';
 import { OperationOutcomeError, validationError } from '../outcomes';
 import { createReference, deepClone } from '../utils';
-import { indexStructureDefinitionBundle, loadDataType } from './types';
+import { getValueSliceName, isSliceDefinitionWithTypes } from './slices';
+import type { SlicingRules } from './types';
+import { indexStructureDefinitionBundle, loadDataType, parseStructureDefinition } from './types';
 import { validateResource, validateTypedValue } from './validation';
 
 const VALID_BP: Observation = {
@@ -742,6 +744,48 @@ describe('FHIR resource validation', () => {
       },
     };
     expect(() => validateResource(observation, { profile: bodyWeightProfile as StructureDefinition })).not.toThrow();
+  });
+
+  describe('Slice with exists discriminator', () => {
+    const existsProfile = JSON.parse(
+      readFileSync(resolve(__dirname, '__test__/patient-identifier-exists-slicing.json'), 'utf8')
+    ) as StructureDefinition;
+
+    test('Identifiers with and without system match their slices', () => {
+      const patient: Patient = {
+        resourceType: 'Patient',
+        identifier: [{ system: 'http://example.com/mrn', value: '123' }, { value: 'abc' }, { value: 'def' }],
+      };
+      expect(() => validateResource(patient, { profile: existsProfile })).not.toThrow();
+    });
+
+    test('Slice cardinality enforced for identifiers with system', () => {
+      const patient: Patient = {
+        resourceType: 'Patient',
+        identifier: [
+          { system: 'http://example.com/mrn', value: '123' },
+          { system: 'http://example.com/other', value: '456' },
+        ],
+      };
+      expect(() => validateResource(patient, { profile: existsProfile })).toThrow(
+        `Incorrect number of values provided for slice 'withSystem': expected 0..1, but found 2 (Patient.identifier)`
+      );
+    });
+
+    test('getValueSliceName', () => {
+      const profile = parseStructureDefinition(existsProfile);
+      const slicing = profile.elements['identifier'].slicing as SlicingRules;
+      const slices = slicing.slices.filter(isSliceDefinitionWithTypes);
+      expect(
+        getValueSliceName(
+          { system: 'http://example.com/mrn', value: '123' },
+          slices,
+          slicing.discriminator,
+          profile.url
+        )
+      ).toBe('withSystem');
+      expect(getValueSliceName({ value: 'abc' }, slices, slicing.discriminator, profile.url)).toBe('withoutSystem');
+    });
   });
 
   describe('Slice with pattern on $this', () => {

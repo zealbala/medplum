@@ -710,12 +710,39 @@ function matchesSpecifiedValue(value: TypedValue | TypedValue[], element: Intern
   return true;
 }
 
+/**
+ * Checks whether the values found at a discriminator path match the given slice.
+ * For an `exists` discriminator, presence is evaluated across all of the values together;
+ * for other discriminator types, any single matching value is sufficient.
+ * @param values - The values found at the discriminator path, e.g. from `getNestedProperty()`.
+ * @param discriminator - The slice discriminator.
+ * @param slice - The slice definition.
+ * @param elements - Optional element definitions to use instead of the slice's own elements.
+ * @returns True if the values match the slice discriminator.
+ */
+export function matchDiscriminantValues(
+  values: (TypedValue | TypedValue[] | undefined)[],
+  discriminator: SliceDiscriminator,
+  slice: SliceDefinition,
+  elements?: Record<string, InternalSchemaElement>
+): boolean {
+  if (discriminator.type === 'exists') {
+    const present = values.flat().filter((v): v is TypedValue => v !== undefined);
+    return matchDiscriminant(present, discriminator, slice, elements);
+  }
+  return values.some((v) => matchDiscriminant(v, discriminator, slice, elements));
+}
+
 export function matchDiscriminant(
   value: TypedValue | TypedValue[] | undefined,
   discriminator: SliceDiscriminator,
   slice: SliceDefinition,
   elements?: Record<string, InternalSchemaElement>
 ): boolean {
+  if (discriminator.type === 'exists') {
+    return matchExistsDiscriminant(value, discriminator, slice, elements);
+  }
+
   if (Array.isArray(value)) {
     // Only single values can match
     return false;
@@ -760,11 +787,42 @@ export function matchDiscriminant(
   return false;
 }
 
+/**
+ * Matches an `exists` discriminator: the slice matches when the presence of a value at the
+ * discriminator path agrees with the slice's cardinality for that element
+ * (min \>= 1 requires presence, max = 0 requires absence).
+ * See http://hl7.org/fhir/R4/profiling.html#discriminator
+ * @param value - The value(s) found at the discriminator path.
+ * @param discriminator - The slice discriminator.
+ * @param slice - The slice definition.
+ * @param elements - Optional element definitions to use instead of the slice's own elements.
+ * @returns True if the value presence matches the slice.
+ */
+function matchExistsDiscriminant(
+  value: TypedValue | TypedValue[] | undefined,
+  discriminator: SliceDiscriminator,
+  slice: SliceDefinition,
+  elements?: Record<string, InternalSchemaElement>
+): boolean {
+  const sliceElement = discriminator.path === '$this' ? slice : (elements ?? slice.elements)[discriminator.path];
+  if (!sliceElement) {
+    return false;
+  }
+  const present = (arrayify(value) ?? EMPTY).some((v) => !isEmpty(v.value));
+  if (sliceElement.max === 0) {
+    return !present;
+  }
+  if (sliceElement.min >= 1) {
+    return present;
+  }
+  return false;
+}
+
 function checkSliceElement(value: TypedValue, slicingRules: SlicingRules | undefined): string | undefined {
   for (const slice of slicingRules?.slices ?? EMPTY) {
     if (
       slicingRules?.discriminator?.every((discriminator) =>
-        arrayify(getNestedProperty(value, discriminator.path))?.some((v) => matchDiscriminant(v, discriminator, slice))
+        matchDiscriminantValues(getNestedProperty(value, discriminator.path), discriminator, slice)
       )
     ) {
       return slice.name;

@@ -453,4 +453,20 @@ describe('FHIR resource and data type representations', () => {
     expect(profile.elements['specialty']).toBeDefined();
     expect(profile.elements['specialty'].slicing?.slices.length).toBe(1);
   });
+
+  test('Profile with exists slicing discriminator', () => {
+    const sd = JSON.parse(
+      readFileSync(resolve(__dirname, '__test__', 'patient-identifier-exists-slicing.json'), 'utf8')
+    );
+    const profile = parseStructureDefinition(sd);
+
+    expect(profile.elements['identifier'].slicing).toMatchObject<Partial<SlicingRules>>({
+      discriminator: [{ type: 'exists', path: 'system' }],
+      rule: 'closed',
+    });
+    expect(profile.elements['identifier'].slicing?.slices.map((s) => s.name)).toStrictEqual([
+      'withSystem',
+      'withoutSystem',
+    ]);
+  });
 });

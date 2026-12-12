@@ -372,6 +372,106 @@ describe('apply default values', () => {
   });
 });
 
+describe('apply default values to primitive extensions', () => {
+  const profileUrl = 'http://example.com/fhir/StructureDefinition/patient-gender-extension';
+  let schema: InternalTypeSchema;
+
+  beforeAll(() => {
+    indexStructureDefinitionBundle(readJson('fhir/r4/profiles-types.json') as Bundle);
+    indexStructureDefinitionBundle(readJson('fhir/r4/profiles-resources.json') as Bundle);
+    const sd: StructureDefinition = {
+      resourceType: 'StructureDefinition',
+      url: profileUrl,
+      name: 'PatientGenderExtension',
+      status: 'active',
+      kind: 'resource',
+      abstract: false,
+      type: 'Patient',
+      baseDefinition: 'http://hl7.org/fhir/StructureDefinition/Patient',
+      derivation: 'constraint',
+      snapshot: {
+        element: [
+          { id: 'Patient', path: 'Patient', min: 0, max: '*', base: { path: 'Patient', min: 0, max: '*' } },
+          {
+            id: 'Patient.gender',
+            path: 'Patient.gender',
+            min: 0,
+            max: '1',
+            base: { path: 'Patient.gender', min: 0, max: '1' },
+            type: [{ code: 'code' }],
+          },
+          {
+            id: 'Patient.gender.extension',
+            path: 'Patient.gender.extension',
+            min: 1,
+            max: '*',
+            base: { path: 'Element.extension', min: 0, max: '*' },
+            type: [{ code: 'Extension' }],
+          },
+          {
+            id: 'Patient.name',
+            path: 'Patient.name',
+            min: 0,
+            max: '*',
+            base: { path: 'Patient.name', min: 0, max: '*' },
+            type: [{ code: 'HumanName' }],
+          },
+          {
+            id: 'Patient.name.given',
+            path: 'Patient.name.given',
+            min: 0,
+            max: '*',
+            base: { path: 'HumanName.given', min: 0, max: '*' },
+            type: [{ code: 'string' }],
+          },
+          {
+            id: 'Patient.name.given.extension',
+            path: 'Patient.name.given.extension',
+            min: 1,
+            max: '*',
+            base: { path: 'Element.extension', min: 0, max: '*' },
+            type: [{ code: 'Extension' }],
+          },
+        ],
+      },
+    };
+    indexStructureDefinitionBundle([sd]);
+    schema = tryGetProfile(profileUrl) as InternalTypeSchema;
+  });
+
+  test('Preserves existing extension on populated primitive', () => {
+    const resource = {
+      resourceType: 'Patient',
+      gender: 'unknown',
+      _gender: {
+        extension: [{ url: 'http://example.com/gender-reason', valueString: 'Not disclosed' }],
+      },
+    } as Patient;
+    const withDefaults = applyDefaultValuesToResource(resource, schema);
+    expect(withDefaults).toEqual(resource);
+  });
+
+  test('Preserves existing extensions on repeated primitive', () => {
+    const resource = {
+      resourceType: 'Patient',
+      name: [
+        {
+          given: ['Homer', 'Jay'],
+          _given: [{ extension: [{ url: 'http://example.com/given-type', valueString: 'first' }] }, null],
+        },
+      ],
+    } as unknown as Patient;
+    const withDefaults = applyDefaultValuesToResource(resource, schema);
+    expect(withDefaults).toEqual(resource);
+  });
+
+  test('Does not attach extension to primitive value without companion element', () => {
+    const resource: Patient = { resourceType: 'Patient', gender: 'unknown' };
+    const withDefaults = applyDefaultValuesToResource(resource, schema);
+    expect(withDefaults).toEqual(resource);
+  });
+});
+
 function getComplexUSCorePatient(): Patient {
   return {
     resourceType: 'Patient',

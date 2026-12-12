@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright Orangebot, Inc. and Medplum contributors
 // SPDX-License-Identifier: Apache-2.0
 import type { Resource } from '@medplum/fhirtypes';
+import { getPrimitiveExtensionKey } from './element-keys';
 import type { ElementsContextType } from './elements-context';
 import type { SchemaVisitor, VisitorSlicingRules } from './schema-crawler';
 import { SchemaCrawler } from './schema-crawler';
@@ -136,8 +137,9 @@ class DefaultValueVisitor implements SchemaVisitor {
         applyMinimums(parent, key, element, elementsContext.elements, elementsKeyPrefix);
         applyFixedOrPatternValue(parent, key, element, elementsContext.elements);
         const elementValue = getValueAtKey(parent, key, elementsContext.elements, elementsKeyPrefix);
-        if (elementValue !== undefined) {
-          elementValues.push(elementValue);
+        const childParentValue = getChildParentValue(parent, key, element, elementValue);
+        if (childParentValue !== undefined) {
+          elementValues.push(childParentValue);
         }
       }
     }
@@ -265,6 +267,32 @@ function applyMinimums(
       }
     }
   }
+}
+
+/**
+ * Returns the value that holds the children (`id`, `extension`) of an element.
+ * Primitive values cannot hold properties; in FHIR JSON their `id` and `extension` are stored in the
+ * companion property prefixed with "_" (e.g. `gender` and `_gender`), so that is used instead.
+ * @param parent - The parent value containing the element.
+ * @param key - The key of the element within the parent.
+ * @param element - The element definition.
+ * @param elementValue - The current value of the element.
+ * @returns The value that holds the element's children, or undefined if there is none.
+ */
+function getChildParentValue(parent: any, key: string, element: InternalSchemaElement, elementValue: any): any {
+  const isPrimitiveValue = Array.isArray(elementValue)
+    ? elementValue.some((v) => !isObject(v))
+    : elementValue !== undefined && !isObject(elementValue);
+  if (!isPrimitiveValue || key.includes('.')) {
+    return elementValue;
+  }
+
+  const resolvedKey = key.includes('[x]') ? key.replace('[x]', capitalize(element.type[0].code)) : key;
+  const companionValue = parent[getPrimitiveExtensionKey(resolvedKey)];
+  if (Array.isArray(companionValue)) {
+    return companionValue.filter(isObject);
+  }
+  return isObject(companionValue) ? companionValue : undefined;
 }
 
 function setValueAtKey(parent: any, value: any, key: string, element: InternalSchemaElement): void {
